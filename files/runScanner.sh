@@ -383,9 +383,24 @@ if [ "$WEBSERVER" == "true" ]; then
   if [[ -z ${PORT} ]]; then
     PORT=80
   fi
+  if ! [[ $PORT =~ ^[0-9]+$ ]]; then
+    echo "PORT must be numeric (got PORT='${PORT}')"
+    exit 1
+  fi
 
   echo "running on port $PORT"
-  sed -i "s/server.port\W*= 80/server.port = $PORT/" /etc/lighttpd/lighttpd.conf
+  # Rewrite the whole server.port line, whatever its current value is. This
+  # runs on every start against the container's persistent writable layer,
+  # so it must be idempotent: the previous pattern matched the "80" inside
+  # the value it had just written (8080 -> 808080 -> 8080808080 ...),
+  # corrupting the config after a handful of restarts. Anchoring at the
+  # start of the line and replacing to end-of-line also repairs a config
+  # already corrupted that way. If the line is missing entirely, append it.
+  if grep -Eq '^server\.port[[:space:]]*=' /etc/lighttpd/lighttpd.conf; then
+    sed -E -i "s/^server\.port[[:space:]]*=.*/server.port = $PORT/" /etc/lighttpd/lighttpd.conf
+  else
+    echo "server.port = $PORT" >>/etc/lighttpd/lighttpd.conf
+  fi
   /usr/sbin/lighttpd -f /etc/lighttpd/lighttpd.conf
   echo "webserver started"
 
